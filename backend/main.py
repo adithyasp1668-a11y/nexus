@@ -1,6 +1,7 @@
 import os
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Response, Header
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
@@ -37,14 +38,35 @@ app.add_middleware(
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
 
+# Frontend production build distribution
+FRONTEND_DIST = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend", "dist"))
+ASSETS_DIR = os.path.join(FRONTEND_DIST, "assets")
+if os.path.exists(ASSETS_DIR):
+    app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return Response(status_code=204)
+
+@app.get("/app", include_in_schema=False)
+def serve_app():
+    index_path = os.path.join(FRONTEND_DIST, "index.html")
+    if os.path.exists(index_path):
+        return FileResponse(index_path)
+    return {"message": "Frontend build not found. Run 'npm run build' inside frontend/"}
+
 @app.get("/")
-def root():
+def root(accept: str = Header(default="")):
+    index_path = os.path.join(FRONTEND_DIST, "index.html")
+    if isinstance(accept, str) and "text/html" in accept and os.path.exists(index_path):
+        return FileResponse(index_path)
     return {
         "system": settings.PROJECT_NAME,
         "version": settings.VERSION,
         "tagline": "Every Second Matters. Every Signal Saves Lives.",
         "status": "operational",
-        "docs": "/docs"
+        "docs": "/docs",
+        "web_app": "/app"
     }
 
 @app.get("/health")
